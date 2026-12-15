@@ -1,7 +1,5 @@
 /* global Office */
 
-const fields = ["subject", "location", "start", "end"];
-
 Office.onReady((info) => {
   if (info.host !== Office.HostType.Outlook) {
     setStatus("Open this pane from an Outlook appointment.");
@@ -24,7 +22,7 @@ Office.onReady((info) => {
     setText("location", location || "No location set");
     setText("start", formatDate(start));
     setText("end", formatDate(end));
-    setText("destination", location || "");
+    setInputValue("destination", location || "");
     setStatus("A travel-time provider has not been connected yet.");
   }).catch((error) => {
     console.error("Unable to read appointment details", error);
@@ -55,6 +53,11 @@ function formatDate(value) {
 function setText(id, value) {
   const element = document.getElementById(id);
   if (element) element.textContent = value == null ? "" : String(value);
+}
+
+function setInputValue(id, value) {
+  const element = document.getElementById(id);
+  if (element instanceof HTMLInputElement) element.value = value;
 }
 
 function setStatus(message) {
