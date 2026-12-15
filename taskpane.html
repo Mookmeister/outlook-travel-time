@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Outlook Travel Time</title>
+  <link rel="stylesheet" href="taskpane.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="taskpane.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <p class="eyebrow">OUTLOOK TRAVEL TIME</p>
+      <h1>Plan the trip between meetings</h1>
+      <p class="intro">Appointment details are shown here to start planning.</p>
+    </header>
+
+    <section class="card" aria-labelledby="appointment-heading">
+      <h2 id="appointment-heading">Current appointment</h2>
+      <dl class="appointment-details">
+        <div><dt>Subject</dt><dd id="subject">Waiting for Outlook…</dd></div>
+        <div><dt>Location</dt><dd id="location">—</dd></div>
+        <div><dt>Starts</dt><dd id="start">—</dd></div>
+        <div><dt>Ends</dt><dd id="end">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-labelledby="estimate-heading">
+      <h2 id="estimate-heading">Travel estimate</h2>
+      <label for="origin">Starting point</label>
+      <input id="origin" name="origin" autocomplete="street-address" placeholder="Enter an address">
+      <label for="destination">Destination</label>
+      <input id="destination" name="destination" autocomplete="street-address" placeholder="Enter a destination">
+      <button id="estimate-button" type="button" disabled>Get travel estimate</button>
+      <p id="estimate-status" class="status" role="status">A travel-time provider has not been connected yet.</p>
+    </section>
+
+    <p class="privacy-note">No appointment or location details are sent to a travel service in this scaffold.</p>
+  </main>
+</body>
+</html>

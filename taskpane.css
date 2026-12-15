@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --accent: #2563eb;
+  --border: color-mix(in srgb, currentColor 16%, transparent);
+  --muted: color-mix(in srgb, currentColor 68%, transparent);
+  --surface: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; padding: 18px; }
+.app-shell { max-width: 520px; margin: 0 auto; }
+.eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+h1 { margin: 0; font-size: 22px; line-height: 1.25; }
+.intro { margin: 8px 0 18px; color: var(--muted); font-size: 14px; }
+.card { margin: 14px 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+h2 { margin: 0 0 14px; font-size: 16px; }
+.appointment-details { margin: 0; }
+.appointment-details div { display: grid; grid-template-columns: 82px 1fr; gap: 10px; padding: 6px 0; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 0; overflow-wrap: anywhere; font-size: 14px; }
+label { display: block; margin: 12px 0 5px; font-size: 13px; font-weight: 600; }
+input { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+button { width: 100%; margin-top: 14px; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; font-weight: 600; }
+button:disabled { opacity: .55; }
+.status, .privacy-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.status { margin: 10px 0 0; }
+.privacy-note { margin: 16px 2px; }
