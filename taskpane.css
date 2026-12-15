@@ -23,8 +23,15 @@ dt { color: var(--muted); font-size: 13px; }
 dd { margin: 0; overflow-wrap: anywhere; font-size: 14px; }
 label { display: block; margin: 12px 0 5px; font-size: 13px; font-weight: 600; }
 input { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
-button { width: 100%; margin-top: 14px; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; font-weight: 600; }
-button:disabled { opacity: .55; }
-.status, .privacy-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+button { width: 100%; margin-top: 14px; padding: 10px 12px; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.section-copy, .status, .privacy-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.section-copy { margin: -3px 0 10px; }
 .status { margin: 10px 0 0; }
 .privacy-note { margin: 16px 2px; }
+.settings summary { cursor: pointer; font-size: 15px; font-weight: 600; }
+.settings[open] summary { margin-bottom: 14px; }
+.results { margin-top: 12px; }
+.gap-result { padding: 11px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.45; }
+.gap-result strong { display: block; margin-bottom: 3px; }
+.gap-result p { margin: 2px 0; color: var(--muted); }

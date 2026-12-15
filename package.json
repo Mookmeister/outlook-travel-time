@@ -1,0 +1,15 @@
+{
+  "name": "outlook-travel-time",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Open-source travel-time add-in for Microsoft Outlook",
+  "scripts": {
+    "build": "esbuild taskpane.source.js --bundle --format=iife --target=es2020 --outfile=taskpane.js"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "5.31.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.0"
+  }
+}
