@@ -74,19 +74,21 @@ function initializeSettings() {
 function saveSettings() {
   const googleKey = document.getElementById("google-key").value.trim();
   const clientId = document.getElementById("entra-client-id").value.trim();
+  const reopenForNewKey = mapsLibraryPromise && googleKey !== (localStorage.getItem("ott.googleKey") || "");
   if (googleKey) localStorage.setItem("ott.googleKey", googleKey);
   else localStorage.removeItem("ott.googleKey");
   if (clientId) localStorage.setItem("ott.entraClientId", clientId);
   else localStorage.removeItem("ott.entraClientId");
-  mapsLibraryPromise = null;
   msalPromise = null;
-  setStatus("settings-status", "Settings saved in this Outlook add-in's local storage.");
+  setStatus("settings-status", reopenForNewKey
+    ? "Settings saved. Close and reopen Travel Time to use the updated key."
+    : "Settings saved in this Outlook add-in's local storage.");
 }
 
 async function runRouteAction(action) {
   if (routeActionInProgress) return;
   routeActionInProgress = true;
-  const controls = ["estimate-button", "gaps-button", "origin", "destination", "return-destination"]
+  const controls = ["estimate-button", "gaps-button", "origin", "destination", "return-destination", "save-settings"]
     .map(id => document.getElementById(id));
   const previousStates = controls.map(control => control.disabled);
   controls.forEach(control => { control.disabled = true; });
@@ -324,16 +326,38 @@ function loadMapsLibrary() {
     url.searchParams.set("key", key);
     url.searchParams.set("v", "weekly");
     url.searchParams.set("loading", "async");
+    url.searchParams.set("callback", "ottMapsReady");
+
+    let finished = false;
+    const timer = setTimeout(() => finish(new Error("Google Maps did not finish loading. Close and reopen Travel Time to try again.")), 20000);
+
+    function finish(error, library) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      delete window.ottMapsReady;
+      delete window.gm_authFailure;
+      script.onerror = null;
+      if (error) {
+        script.remove();
+        reject(error);
+      } else {
+        resolve(library);
+      }
+    }
+
+    window.ottMapsReady = async () => {
+      try {
+        const library = await window.google.maps.importLibrary("routes");
+        finish(null, library);
+      } catch (error) {
+        finish(error);
+      }
+    };
+    window.gm_authFailure = () => finish(new Error("Google Maps rejected the key. Check that the key is active and allows the add-in website."));
+    script.onerror = () => finish(new Error("Outlook could not download Google Maps. Check your connection and reopen Travel Time."));
     script.src = url.toString();
     script.async = true;
-    script.onload = () => {
-      if (!window.google?.maps?.importLibrary) {
-        reject(new Error("Google Maps did not start. Check the key and its website restriction."));
-        return;
-      }
-      window.google.maps.importLibrary("routes").then(resolve, reject);
-    };
-    script.onerror = () => reject(new Error("Google Maps JavaScript API could not load. Check the key and enabled APIs."));
     document.head.append(script);
   });
   return mapsLibraryPromise;
