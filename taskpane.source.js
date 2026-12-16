@@ -298,7 +298,6 @@ async function requestRoute(origin, destination, departureTime) {
     destinations: [destination],
     travelMode: "DRIVING",
     routingPreference: "TRAFFIC_AWARE",
-    units: "METRIC",
     fields: ["durationMillis", "distanceMeters", "condition"]
   };
   if (departureTime && departureTime.getTime() > Date.now() + 60000) request.departureTime = departureTime;

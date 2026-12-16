@@ -17895,7 +17895,6 @@
       destinations: [destination],
       travelMode: "DRIVING",
       routingPreference: "TRAFFIC_AWARE",
-      units: "METRIC",
       fields: ["durationMillis", "distanceMeters", "condition"]
     };
     if (departureTime && departureTime.getTime() > Date.now() + 6e4) request.departureTime = departureTime;
