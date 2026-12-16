@@ -13,7 +13,7 @@
     <header class="app-header">
       <p class="eyebrow">OUTLOOK TRAVEL TIME</p>
       <h1>Plan the trip between meetings</h1>
-      <p class="intro">Estimate a drive to this meeting or check the travel gaps in your Outlook calendar.</p>
+      <p class="intro">See when to leave, when you can expect to get back, and whether there’s time to drive between meetings.</p>
     </header>
 
     <section class="card" aria-labelledby="appointment-heading">
@@ -32,8 +32,12 @@
       <input id="origin" name="origin" autocomplete="street-address" placeholder="Enter an address">
       <label for="destination">Destination</label>
       <input id="destination" name="destination" autocomplete="street-address" placeholder="Enter a destination">
-      <button id="estimate-button" type="button">Get travel estimate</button>
+      <label for="return-destination">Return to (optional)</label>
+      <input id="return-destination" autocomplete="street-address" placeholder="Same as starting point">
+      <button id="estimate-button" type="button">Plan this trip</button>
       <p id="estimate-status" class="status" role="status">Add a restricted Google Maps key in Settings to enable routing.</p>
+      <p id="return-status" class="status" role="status"></p>
+      <button id="departure-block-button" type="button" hidden>Open departure calendar block</button>
     </section>
 
     <section class="card" aria-labelledby="gaps-heading">

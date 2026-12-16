@@ -3,7 +3,7 @@ import {
   InteractionRequiredAuthError
 } from "@azure/msal-browser";
 
-const DAILY_ELEMENT_LIMIT = 150;
+const DAILY_ELEMENT_LIMIT = 10;
 const MONTHLY_ELEMENT_LIMIT = 5000;
 const GRAPH_SCOPE = "Calendars.ReadBasic";
 const LOOKAHEAD_DAYS = 30;
@@ -11,6 +11,10 @@ const LOOKAHEAD_DAYS = 30;
 let currentAppointment = null;
 let mapsLibraryPromise = null;
 let msalPromise = null;
+let routeActionInProgress = false;
+let departureBlock = null;
+
+class RouteUsageError extends Error {}
 
 Office.onReady(async (info) => {
   if (info.host !== Office.HostType.Outlook) {
@@ -19,9 +23,13 @@ Office.onReady(async (info) => {
   }
 
   initializeSettings();
-  document.getElementById("estimate-button").addEventListener("click", estimateCurrentTrip);
-  document.getElementById("gaps-button").addEventListener("click", checkCalendarGaps);
+  document.getElementById("estimate-button").addEventListener("click", () => runRouteAction(estimateCurrentTrip));
+  document.getElementById("gaps-button").addEventListener("click", () => runRouteAction(checkCalendarGaps));
   document.getElementById("save-settings").addEventListener("click", saveSettings);
+  document.getElementById("departure-block-button").addEventListener("click", openDepartureBlock);
+  for (const id of ["origin", "destination", "return-destination"]) {
+    document.getElementById(id).addEventListener("input", clearTripPlan);
+  }
   document.getElementById("origin").value = localStorage.getItem("ott.origin") || "";
   document.getElementById("origin").addEventListener("change", (event) => {
     localStorage.setItem("ott.origin", event.target.value.trim());
@@ -51,7 +59,7 @@ Office.onReady(async (info) => {
     setText("start", formatDate(currentAppointment.start));
     setText("end", formatDate(currentAppointment.end));
     document.getElementById("destination").value = currentAppointment.location;
-    setStatus("estimate-status", "Enter a starting point, then request a traffic-aware estimate.");
+    setStatus("estimate-status", "Enter a starting point, then choose Plan this trip.");
   } catch (error) {
     console.error("Unable to read appointment details", error);
     setStatus("estimate-status", "Outlook could not provide the appointment details.");
@@ -75,20 +83,92 @@ function saveSettings() {
   setStatus("settings-status", "Settings saved in this Outlook add-in's local storage.");
 }
 
+async function runRouteAction(action) {
+  if (routeActionInProgress) return;
+  routeActionInProgress = true;
+  const controls = ["estimate-button", "gaps-button", "origin", "destination", "return-destination"]
+    .map(id => document.getElementById(id));
+  const previousStates = controls.map(control => control.disabled);
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    await action();
+  } finally {
+    controls.forEach((control, index) => { control.disabled = previousStates[index]; });
+    routeActionInProgress = false;
+  }
+}
+
+function clearTripPlan() {
+  departureBlock = null;
+  document.getElementById("departure-block-button").hidden = true;
+  setStatus("return-status", "");
+}
+
 async function estimateCurrentTrip() {
+  clearTripPlan();
   const origin = document.getElementById("origin").value.trim();
   const destination = document.getElementById("destination").value.trim();
+  const returnDestination = document.getElementById("return-destination").value.trim() || origin;
   if (!origin || !destination) {
-    setStatus("estimate-status", "Enter both a starting point and destination.");
+    setStatus("estimate-status", "Enter both a starting point and meeting address.");
     return;
   }
+
   try {
-    setStatus("estimate-status", "Calculating a traffic-aware drive estimate…");
-    const route = await requestRoute(origin, destination, currentAppointment?.start);
-    setStatus("estimate-status", `${formatDuration(route.durationMillis)} drive · ${formatDistance(route.distanceMeters)}. Traffic-aware estimate for ${formatDate(currentAppointment?.start || new Date())}.`);
+    const item = Office.context.mailbox.item;
+    const [start, end] = await Promise.all([readItemField(item?.start), readItemField(item?.end)]);
+    const meetingStart = toDate(start);
+    const meetingEnd = toDate(end);
+    if (!meetingStart || !meetingEnd || meetingEnd <= meetingStart || meetingStart <= new Date()) {
+      setStatus("estimate-status", "Open a future meeting with a valid start and end time.");
+      return;
+    }
+
+    setStatus("estimate-status", "Estimating both drives…");
+    const outbound = await requestRoute(origin, destination, meetingStart);
+    const leaveBy = new Date(meetingStart.getTime() - roundUpDriveMillis(outbound.durationMillis));
+    const departureIsPast = leaveBy <= new Date();
+    const departureLabel = departureIsPast ? "Leave now. Estimated departure was" : "Leave by";
+    setStatus("estimate-status", `${departureLabel} ${formatDate(leaveBy)} · ${formatDuration(outbound.durationMillis)} drive.`);
+
+    if (!departureIsPast && typeof item.start?.getAsync !== "function" &&
+        typeof Office.context.mailbox.displayNewAppointmentForm === "function") {
+      departureBlock = { start: leaveBy, end: meetingStart };
+      document.getElementById("departure-block-button").hidden = false;
+    }
+
+    try {
+      const inbound = await requestRoute(destination, returnDestination, meetingEnd);
+      const backBy = new Date(meetingEnd.getTime() + roundUpDriveMillis(inbound.durationMillis));
+      setStatus("return-status", `Back by ${formatDate(backBy)} if you leave when the meeting ends · ${formatDuration(inbound.durationMillis)} drive.`);
+    } catch (error) {
+      setStatus("return-status", `Return estimate unavailable. ${humanizeError(error)}`);
+    }
   } catch (error) {
-    console.error("Route estimate failed", error);
     setStatus("estimate-status", humanizeError(error));
+  }
+}
+
+function roundUpDriveMillis(durationMillis) {
+  return Math.max(1, Math.ceil(durationMillis / 60000)) * 60000;
+}
+
+function openDepartureBlock() {
+  if (!departureBlock || departureBlock.start <= new Date()) {
+    clearTripPlan();
+    setStatus("estimate-status", "Plan the trip again to get an updated departure time.");
+    return;
+  }
+
+  try {
+    Office.context.mailbox.displayNewAppointmentForm({
+      subject: "Drive to meeting",
+      start: departureBlock.start,
+      end: departureBlock.end,
+      body: "Travel time from Outlook Travel Time. Review the time and set a reminder before saving."
+    });
+  } catch (error) {
+    setStatus("estimate-status", `Could not open the Outlook calendar form. ${humanizeError(error)}`);
   }
 }
 
@@ -134,6 +214,10 @@ async function checkCalendarGaps() {
         appendGapDetails(card, `${formatDuration(route.durationMillis)} drive · ${formatDistance(route.distanceMeters)}`, outcome);
       } catch (error) {
         appendGapDetails(card, humanizeError(error), "");
+        if (error instanceof RouteUsageError) {
+          setStatus("gaps-status", `Stopped after ${completed} of ${pairs.length} travel gaps. ${error.message}`);
+          return;
+        }
       }
       completed += 1;
       setStatus("gaps-status", `Checked ${completed} of ${pairs.length} travel gaps.`);
@@ -208,7 +292,7 @@ async function getMsal(clientId) {
 
 async function requestRoute(origin, destination, departureTime) {
   const { RouteMatrix } = await loadMapsLibrary();
-  reserveRouteElement();
+  await reserveRouteElement();
   const request = {
     origins: [origin],
     destinations: [destination],
@@ -221,6 +305,9 @@ async function requestRoute(origin, destination, departureTime) {
   const { matrix } = await RouteMatrix.computeRouteMatrix(request);
   const route = matrix.rows?.[0]?.items?.[0];
   if (!route || route.condition !== "ROUTE_EXISTS") throw new Error("Google could not find a driving route for these locations.");
+  if (!Number.isFinite(route.durationMillis) || route.durationMillis < 0) {
+    throw new Error("Google did not return a usable driving duration.");
+  }
   return route;
 }
 
@@ -240,23 +327,55 @@ function loadMapsLibrary() {
     url.searchParams.set("loading", "async");
     script.src = url.toString();
     script.async = true;
-    script.onload = () => window.google.maps.importLibrary("routes").then(resolve, reject);
+    script.onload = () => {
+      if (!window.google?.maps?.importLibrary) {
+        reject(new Error("Google Maps did not start. Check the key and its website restriction."));
+        return;
+      }
+      window.google.maps.importLibrary("routes").then(resolve, reject);
+    };
     script.onerror = () => reject(new Error("Google Maps JavaScript API could not load. Check the key and enabled APIs."));
     document.head.append(script);
   });
   return mapsLibraryPromise;
 }
 
-function reserveRouteElement() {
-  const now = new Date();
-  const dayKey = `ott.usage.day.${now.toISOString().slice(0, 10)}`;
-  const monthKey = `ott.usage.month.${now.toISOString().slice(0, 7)}`;
-  const dayCount = Number(localStorage.getItem(dayKey) || 0);
-  const monthCount = Number(localStorage.getItem(monthKey) || 0);
-  if (dayCount >= DAILY_ELEMENT_LIMIT) throw new Error("This add-in has reached its 150 route-element daily limit. Try again tomorrow.");
-  if (monthCount >= MONTHLY_ELEMENT_LIMIT) throw new Error("This add-in has reached its 5,000 route-element monthly limit.");
-  localStorage.setItem(dayKey, String(dayCount + 1));
-  localStorage.setItem(monthKey, String(monthCount + 1));
+async function reserveRouteElement() {
+  if (!navigator.locks?.request) {
+    throw new RouteUsageError("This Outlook window cannot safely track route usage.");
+  }
+
+  try {
+    await navigator.locks.request("outlook-travel-time-route-usage", () => {
+      const date = new Date().toISOString();
+      const dayKey = `ott.usage.day.${date.slice(0, 10)}`;
+      const monthKey = `ott.usage.month.${date.slice(0, 7)}`;
+      const dayCount = readUsageCount(dayKey);
+      const monthCount = readUsageCount(monthKey);
+      if (dayCount >= DAILY_ELEMENT_LIMIT) {
+        throw new RouteUsageError("This add-in has reached its 10 route-element daily limit. Try again tomorrow.");
+      }
+      if (monthCount >= MONTHLY_ELEMENT_LIMIT) {
+        throw new RouteUsageError("This add-in has reached its 5,000 route-element monthly limit.");
+      }
+
+      localStorage.setItem(dayKey, String(dayCount + 1));
+      localStorage.setItem(monthKey, String(monthCount + 1));
+    });
+  } catch (error) {
+    if (error instanceof RouteUsageError) throw error;
+    throw new RouteUsageError("This Outlook window could not save route usage. Routing has stopped.");
+  }
+}
+
+function readUsageCount(key) {
+  const saved = localStorage.getItem(key);
+  if (saved === null) return 0;
+  const count = Number(saved);
+  if (!/^\d+$/.test(saved) || !Number.isSafeInteger(count)) {
+    throw new RouteUsageError("Saved route usage is invalid. Routing has stopped.");
+  }
+  return count;
 }
 
 function createGapCard(first, second) {

@@ -10,11 +10,11 @@
   <DefaultLocale>en-CA</DefaultLocale>
   <DisplayName DefaultValue="Outlook Travel Time" />
   <Description DefaultValue="Explore travel-time planning around Outlook appointments." />
-  <IconUrl DefaultValue="https://localhost:3000/icon-32.png" />
-  <HighResolutionIconUrl DefaultValue="https://localhost:3000/icon-80.png" />
+  <IconUrl DefaultValue="https://mookmeister.github.io/outlook-travel-time/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://mookmeister.github.io/outlook-travel-time/icon-80.png" />
   <SupportUrl DefaultValue="https://github.com/Mookmeister/outlook-travel-time" />
   <AppDomains>
-    <AppDomain>https://localhost:3000</AppDomain>
+    <AppDomain>https://mookmeister.github.io</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Mailbox" />
@@ -27,13 +27,13 @@
   <FormSettings>
     <Form xsi:type="ItemRead">
       <DesktopSettings>
-        <SourceLocation DefaultValue="https://localhost:3000/taskpane.html" />
+        <SourceLocation DefaultValue="https://mookmeister.github.io/outlook-travel-time/taskpane.html" />
         <RequestedHeight>360</RequestedHeight>
       </DesktopSettings>
     </Form>
     <Form xsi:type="ItemEdit">
       <DesktopSettings>
-        <SourceLocation DefaultValue="https://localhost:3000/taskpane.html" />
+        <SourceLocation DefaultValue="https://mookmeister.github.io/outlook-travel-time/taskpane.html" />
       </DesktopSettings>
     </Form>
   </FormSettings>
@@ -102,12 +102,12 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="icon16" DefaultValue="https://localhost:3000/icon-16.png" />
-        <bt:Image id="icon32" DefaultValue="https://localhost:3000/icon-32.png" />
-        <bt:Image id="icon80" DefaultValue="https://localhost:3000/icon-80.png" />
+        <bt:Image id="icon16" DefaultValue="https://mookmeister.github.io/outlook-travel-time/icon-16.png" />
+        <bt:Image id="icon32" DefaultValue="https://mookmeister.github.io/outlook-travel-time/icon-32.png" />
+        <bt:Image id="icon80" DefaultValue="https://mookmeister.github.io/outlook-travel-time/icon-80.png" />
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="taskpaneUrl" DefaultValue="https://localhost:3000/taskpane.html" />
+        <bt:Url id="taskpaneUrl" DefaultValue="https://mookmeister.github.io/outlook-travel-time/taskpane.html" />
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="groupLabel" DefaultValue="Travel time" />
