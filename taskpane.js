@@ -16348,10 +16348,10 @@
 
   // node_modules/@azure/msal-browser/dist/naa/mapping/NestedAppAuthAdapter.mjs
   var NestedAppAuthAdapter = class {
-    constructor(clientId, clientCapabilities, crypto, logger) {
+    constructor(clientId, clientCapabilities, crypto2, logger) {
       this.clientId = clientId;
       this.clientCapabilities = clientCapabilities;
-      this.crypto = crypto;
+      this.crypto = crypto2;
       this.logger = logger;
     }
     toNaaTokenRequest(request) {
@@ -17630,12 +17630,15 @@
   var DAILY_ELEMENT_LIMIT = 10;
   var MONTHLY_ELEMENT_LIMIT = 5e3;
   var GRAPH_SCOPE = "Calendars.ReadBasic";
+  var CALENDAR_WRITE_SCOPE = "Calendars.ReadWrite";
+  var TRAVEL_BLOCK_PROPERTY = "String {ca13fd44-d395-4b36-bd44-5c221b3cf850} Name OutlookTravelBlock";
   var LOOKAHEAD_DAYS = 30;
   var currentAppointment = null;
   var mapsLibraryPromise = null;
   var msalPromise = null;
   var routeActionInProgress = false;
   var departureBlock = null;
+  var tripPlan = null;
   var RouteUsageError = class extends Error {
   };
   Office.onReady(async (info) => {
@@ -17648,6 +17651,11 @@
     document.getElementById("gaps-button").addEventListener("click", () => runRouteAction(checkCalendarGaps));
     document.getElementById("save-settings").addEventListener("click", saveSettings);
     document.getElementById("departure-block-button").addEventListener("click", openDepartureBlock);
+    document.getElementById("block-trip-button").addEventListener("click", () => runRouteAction(saveTripBlocks));
+    document.getElementById("download-trip-button").addEventListener("click", downloadTripBlocks);
+    const autoBlock = document.getElementById("auto-block");
+    autoBlock.checked = localStorage.getItem("ott.autoBlock") === "true";
+    autoBlock.addEventListener("change", () => localStorage.setItem("ott.autoBlock", String(autoBlock.checked)));
     for (const id of ["origin", "destination", "return-destination"]) {
       document.getElementById(id).addEventListener("input", clearTripPlan);
     }
@@ -17702,7 +17710,7 @@
   async function runRouteAction(action) {
     if (routeActionInProgress) return;
     routeActionInProgress = true;
-    const controls = ["estimate-button", "gaps-button", "origin", "destination", "return-destination", "save-settings"].map((id) => document.getElementById(id));
+    const controls = ["estimate-button", "gaps-button", "origin", "destination", "return-destination", "save-settings", "auto-block", "block-trip-button", "download-trip-button"].map((id) => document.getElementById(id));
     const previousStates = controls.map((control) => control.disabled);
     controls.forEach((control) => {
       control.disabled = true;
@@ -17718,7 +17726,11 @@
   }
   function clearTripPlan() {
     departureBlock = null;
+    tripPlan = null;
     document.getElementById("departure-block-button").hidden = true;
+    document.getElementById("block-trip-button").hidden = true;
+    document.getElementById("download-trip-button").hidden = true;
+    setStatus("block-status", "");
     setStatus("return-status", "");
   }
   async function estimateCurrentTrip() {
@@ -17753,6 +17765,15 @@
         const inbound = await requestRoute(destination, returnDestination, meetingEnd);
         const backBy = new Date(meetingEnd.getTime() + roundUpDriveMillis(inbound.durationMillis));
         setStatus("return-status", `Back by ${formatDate(backBy)} if you leave when the meeting ends \xB7 ${formatDuration(inbound.durationMillis)} drive.`);
+        if (!departureIsPast) {
+          tripPlan = { item, meetingStart, meetingEnd, legs: [
+            { kind: "outbound", subject: "Drive to meeting", start: leaveBy, end: meetingStart },
+            { kind: "return", subject: "Drive back", start: meetingEnd, end: backBy }
+          ] };
+          document.getElementById("block-trip-button").hidden = false;
+          document.getElementById("download-trip-button").hidden = false;
+          if (document.getElementById("auto-block").checked) await saveTripBlocks();
+        }
       } catch (error) {
         setStatus("return-status", `Return estimate unavailable. ${humanizeError(error)}`);
       }
@@ -17779,6 +17800,135 @@
     } catch (error) {
       setStatus("estimate-status", `Could not open the Outlook calendar form. ${humanizeError(error)}`);
     }
+  }
+  async function getCurrentTrip() {
+    const plan = tripPlan;
+    const item = Office.context.mailbox.item;
+    if (!plan || item !== plan.item || plan.legs[0].start <= /* @__PURE__ */ new Date()) {
+      throw new Error("Plan this trip again before saving travel blocks.");
+    }
+    const [start, end] = await Promise.all([readItemField(item.start), readItemField(item.end)]);
+    if (toDate(start)?.getTime() !== plan.meetingStart.getTime() || toDate(end)?.getTime() !== plan.meetingEnd.getTime()) {
+      throw new Error("The meeting time changed. Plan this trip again.");
+    }
+    return plan;
+  }
+  async function getSavedAppointmentId(item) {
+    if (item.itemId) return item.itemId;
+    if (typeof item.getItemIdAsync === "function") {
+      return new Promise((resolve, reject) => {
+        item.getItemIdAsync((result) => {
+          if (result.status === Office.AsyncResultStatus.Succeeded && result.value) resolve(result.value);
+          else reject(new Error("Save the meeting in Outlook, then reopen it and plan the trip."));
+        });
+      });
+    }
+    throw new Error("Save the meeting in Outlook, then reopen it and plan the trip.");
+  }
+  async function getTripMailboxKey(plan) {
+    const itemId = await getSavedAppointmentId(plan.item);
+    const mailbox = Office.context.mailbox;
+    const normalizedId = typeof mailbox.convertToRestId === "function" ? mailbox.convertToRestId(itemId, Office.MailboxEnums.RestVersion.v2_0) : itemId;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizedId));
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  async function saveTripBlocks() {
+    const clientId = localStorage.getItem("ott.entraClientId");
+    if (!clientId) {
+      setStatus("block-status", "Direct calendar saving needs a Microsoft Entra client ID in Settings. You can download both blocks and import the file into Outlook for now.");
+      return;
+    }
+    let completed = 0;
+    try {
+      const plan = await getCurrentTrip();
+      const tripKey = await getTripMailboxKey(plan);
+      if (!navigator.locks?.request) throw new Error("Outlook could not coordinate calendar updates in this window.");
+      setStatus("block-status", "Connecting to your Outlook calendar\u2026");
+      const token = await getGraphToken(clientId, CALENDAR_WRITE_SCOPE);
+      await navigator.locks.request(`outlook-travel-time-calendar-${tripKey}`, async () => {
+        await getCurrentTrip();
+        for (const leg of plan.legs) {
+          await upsertTripBlock(token, tripKey, leg);
+          completed += 1;
+        }
+      });
+      setStatus("block-status", "Both drives are saved as Busy in your Outlook calendar.");
+    } catch (error) {
+      const prefix = completed === 1 ? "The outbound block was saved. The return block needs another attempt. " : "";
+      setStatus("block-status", prefix + humanizeError(error));
+    }
+  }
+  async function upsertTripBlock(token, tripKey, leg) {
+    const marker = `${tripKey}-${leg.kind}`;
+    const base = "https://graph.microsoft.com/v1.0/me/calendar/events";
+    const search = new URL(base);
+    search.searchParams.set("$filter", `singleValueExtendedProperties/any(p:p/id eq '${TRAVEL_BLOCK_PROPERTY}' and p/value eq '${marker}')`);
+    search.searchParams.set("$select", "id,attendees");
+    search.searchParams.set("$top", "2");
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const lookup = await fetch(search, { headers });
+    if (!lookup.ok) throw new Error(await graphError(lookup));
+    const { value: matches, "@odata.nextLink": nextLink } = await lookup.json();
+    if (!Array.isArray(matches) || matches.length > 1 || nextLink || matches.length && !matches[0].id) {
+      throw new Error("Outlook could not identify a single matching travel block. Check your calendar before trying again.");
+    }
+    const payload = {
+      subject: leg.subject,
+      start: { dateTime: leg.start.toISOString().slice(0, -1), timeZone: "UTC" },
+      end: { dateTime: leg.end.toISOString().slice(0, -1), timeZone: "UTC" },
+      showAs: "busy",
+      sensitivity: "private"
+    };
+    const existing = matches[0];
+    if (existing?.attendees?.length) {
+      throw new Error("A matching travel block has attendees. Update it in Outlook directly.");
+    }
+    if (!existing) {
+      payload.attendees = [];
+      payload.isReminderOn = leg.kind === "outbound";
+      payload.reminderMinutesBeforeStart = 0;
+      payload.transactionId = marker;
+      payload.singleValueExtendedProperties = [{ id: TRAVEL_BLOCK_PROPERTY, value: marker }];
+    }
+    const response = await fetch(existing ? `${base}/${encodeURIComponent(existing.id)}` : base, {
+      method: existing ? "PATCH" : "POST",
+      headers,
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error(await graphError(response));
+  }
+  async function downloadTripBlocks() {
+    try {
+      const plan = await getCurrentTrip();
+      const tripKey = await getTripMailboxKey(plan);
+      const url = URL.createObjectURL(new Blob([makeTripCalendar(plan.legs, tripKey)], { type: "text/calendar;charset=utf-8" }));
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = "outlook-travel-blocks.ics";
+      download.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+      setStatus("block-status", "Download requested. Import the .ics file into your Outlook calendar once.");
+    } catch (error) {
+      setStatus("block-status", humanizeError(error));
+    }
+  }
+  function makeTripCalendar(legs, tripKey) {
+    const stamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    const created = stamp(/* @__PURE__ */ new Date());
+    const events = legs.flatMap((leg) => [
+      "BEGIN:VEVENT",
+      `UID:${tripKey.slice(0, 32)}-${leg.kind}@outlook-travel-time`,
+      `DTSTAMP:${created}`,
+      `DTSTART:${stamp(leg.start)}`,
+      `DTEND:${stamp(leg.end)}`,
+      `SUMMARY:${leg.subject}`,
+      "CLASS:PRIVATE",
+      "TRANSP:OPAQUE",
+      "X-MICROSOFT-CDO-BUSYSTATUS:BUSY",
+      ...leg.kind === "outbound" ? ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Leave for meeting", "TRIGGER:PT0M", "END:VALARM"] : [],
+      "END:VEVENT"
+    ]);
+    return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Outlook Travel Time//Travel Blocks//EN", ...events, "END:VCALENDAR", ""].join("\r\n");
   }
   async function checkCalendarGaps() {
     const resultBox = document.getElementById("gap-results");
@@ -17831,15 +17981,7 @@
     }
   }
   async function getUpcomingEvents(clientId) {
-    const msal = await getMsal(clientId);
-    const request = { scopes: [GRAPH_SCOPE] };
-    let tokenResult;
-    try {
-      tokenResult = await msal.acquireTokenSilent(request);
-    } catch (error) {
-      if (!(error instanceof InteractionRequiredAuthError)) throw error;
-      tokenResult = await msal.acquireTokenPopup(request);
-    }
+    const token = await getGraphToken(clientId, GRAPH_SCOPE);
     const from = /* @__PURE__ */ new Date();
     const to = new Date(from.getTime() + LOOKAHEAD_DAYS * 24 * 60 * 60 * 1e3);
     const url = new URL("https://graph.microsoft.com/v1.0/me/calendarView");
@@ -17853,7 +17995,7 @@
     while (nextUrl && events.length < 250) {
       const response = await fetch(nextUrl, {
         headers: {
-          Authorization: `Bearer ${tokenResult.accessToken}`,
+          Authorization: `Bearer ${token}`,
           Prefer: 'outlook.timezone="UTC"'
         }
       });
@@ -17874,6 +18016,16 @@
       nextUrl = data["@odata.nextLink"] || "";
     }
     return events.sort((a, b) => a.start - b.start);
+  }
+  async function getGraphToken(clientId, scope) {
+    const msal = await getMsal(clientId);
+    const request = { scopes: [scope] };
+    try {
+      return (await msal.acquireTokenSilent(request)).accessToken;
+    } catch (error) {
+      if (!(error instanceof InteractionRequiredAuthError)) throw error;
+      return (await msal.acquireTokenPopup(request)).accessToken;
+    }
   }
   async function getMsal(clientId) {
     if (!msalPromise) {
@@ -18027,7 +18179,7 @@
       detail = body.error?.message || "";
     } catch (_) {
     }
-    if (response.status === 403) return "Microsoft Graph denied calendar access. Your work administrator may need to approve Calendars.ReadBasic.";
+    if (response.status === 403) return "Microsoft Graph denied calendar access. Your work administrator may need to approve the requested calendar permission.";
     return detail || `Microsoft Graph request failed (${response.status}).`;
   }
   function humanizeError(error) {

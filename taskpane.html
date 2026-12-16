@@ -6,7 +6,7 @@
   <title>Outlook Travel Time</title>
   <link rel="stylesheet" href="taskpane.css">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script src="taskpane.js?v=20261215-3" defer></script>
+  <script src="taskpane.js?v=20261215-4" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -34,9 +34,13 @@
       <input id="destination" name="destination" autocomplete="street-address" placeholder="Enter a destination">
       <label for="return-destination">Return to (optional)</label>
       <input id="return-destination" autocomplete="street-address" placeholder="Same as starting point">
+      <label for="auto-block"><input id="auto-block" type="checkbox"> Block both drives when I plan a trip</label>
       <button id="estimate-button" type="button">Plan this trip</button>
       <p id="estimate-status" class="status" role="status">Add a restricted Google Maps key in Settings to enable routing.</p>
       <p id="return-status" class="status" role="status"></p>
+      <button id="block-trip-button" type="button" hidden>Block both drives</button>
+      <button id="download-trip-button" type="button" hidden>Download both blocks (.ics)</button>
+      <p id="block-status" class="status" role="status"></p>
       <button id="departure-block-button" type="button" hidden>Open departure calendar block</button>
     </section>
 
@@ -59,7 +63,7 @@
       <p id="settings-status" class="status" role="status"></p>
     </details>
 
-    <p class="privacy-note">Google receives only the origin, destination, and departure time for each route you request. Calendar access is used only when you choose “Check travel gaps.”</p>
+    <p class="privacy-note">Google receives only the origin, destination, and departure time for each route you request. Outlook calendar access is used when you check gaps or save travel blocks.</p>
   </main>
 </body>
 </html>
